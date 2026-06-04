@@ -1,3 +1,7 @@
+Project Presentation:
+
+https://www.youtube.com/watch?v=w5FbteSx8R4
+
 GOES XRS Data Pipeline & Database Setup
 
 [!CAUTION] **Resource Warning:** The fully compiled database is approximately **5 GB** in size. Operations involving stitching, resampling, or converting large time-series segments to DataFrames can be memory-intensive. Ensure your system has sufficient RAM (16GB+ recommended) to avoid crashes during the initial build or large incremental updates.
