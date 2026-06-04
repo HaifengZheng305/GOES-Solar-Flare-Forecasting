@@ -1,0 +1,7 @@
+xarray
+pandas
+numpy
+requests
+beautifulsoup4
+netcdf4
+scipy

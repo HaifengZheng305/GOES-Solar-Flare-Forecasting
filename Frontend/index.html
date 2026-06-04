@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Solar X-Ray Radiation Monitor</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.2/sql-wasm.js"></script>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #f0f2f7;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-bottom: 48px;
+  }
+
+  h1 {
+    font-size: 18px;
+    font-weight: 600;
+    color: #2c3e50;
+    margin: 28px 0 4px;
+    letter-spacing: 0.3px;
+  }
+
+  #time-display {
+    font-size: 13px;
+    color: #7f8c8d;
+    height: 20px;
+    margin-bottom: 8px;
+  }
+
+  /* ── Globe ── */
+  #globe-wrap { position: relative; margin: 8px 0 0; }
+
+  #globe-svg {
+    display: block;
+    filter: drop-shadow(0 0 28px rgba(90, 160, 255, 0.55));
+  }
+
+  /* ── Main content row ── */
+  #content {
+    display: flex;
+    align-items: flex-start;
+    width: 92%;
+    max-width: 1160px;
+    margin-top: 28px;
+  }
+
+  #chart-wrap {
+    flex: 1;
+    background: #fff;
+    border-radius: 12px;
+    padding: 16px 16px 14px 8px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.07);
+    min-width: 0;
+  }
+
+  /* chart header row: title left, tz selector right */
+  #chart-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 56px;
+    margin-bottom: 8px;
+  }
+
+  #chart-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #2c3e50;
+  }
+
+  /* ── Timezone selector ── */
+  #tz-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: #666;
+  }
+
+  #tz-select {
+    font-size: 12px;
+    padding: 4px 8px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    background: #f8f9fa;
+    color: #2c3e50;
+    cursor: pointer;
+    outline: none;
+  }
+  #tz-select:hover { border-color: #6c5ce7; }
+
+  /* ── Legend ── */
+  #legend {
+    width: 210px;
+    flex-shrink: 0;
+    background: #fff;
+    border-radius: 12px;
+    padding: 18px;
+    margin-left: 14px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.07);
+  }
+
+  #legend h3 {
+    font-size: 14px;
+    font-weight: 600;
+    color: #2c3e50;
+    margin-bottom: 12px;
+  }
+
+  .leg-item {
+    display: flex;
+    align-items: center;
+    margin-bottom: 9px;
+    font-size: 12.5px;
+    color: #444;
+  }
+
+  .leg-swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    margin-right: 9px;
+    flex-shrink: 0;
+  }
+
+  .leg-divider {
+    border: none;
+    border-top: 1px solid #eee;
+    margin: 10px 0;
+  }
+
+  .leg-forecast {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: #888;
+    margin-top: 2px;
+  }
+
+  .leg-dash {
+    width: 22px;
+    height: 2px;
+    background: repeating-linear-gradient(90deg, #999 0, #999 4px, transparent 4px, transparent 8px);
+    flex-shrink: 0;
+  }
+
+  /* ── Tooltip ── */
+  #tooltip {
+    position: fixed;
+    background: rgba(20,20,30,0.9);
+    color: #fff;
+    padding: 10px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.55;
+    pointer-events: none;
+    display: none;
+    z-index: 100;
+    white-space: nowrap;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.35);
+  }
+
+  #tooltip .cls { font-size: 15px; font-weight: 700; }
+  #tooltip .forecast-badge {
+    display: inline-block;
+    background: rgba(255,255,255,0.15);
+    border: 1px solid rgba(255,255,255,0.3);
+    border-radius: 4px;
+    font-size: 10px;
+    padding: 1px 5px;
+    margin-left: 5px;
+    vertical-align: middle;
+    letter-spacing: 0.5px;
+  }
+
+  /* ── Load overlay ── */
+  #load-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(240,242,247,0.96);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 200;
+    gap: 14px;
+  }
+
+  #load-overlay p { font-size: 14px; color: #555; text-align: center; max-width: 320px; }
+
+  .btn {
+    padding: 10px 22px;
+    background: #6c5ce7;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .btn:hover { background: #5a4bd1; }
+
+  #file-input { display: none; }
+
+  .axis text { fill: #666; font-size: 11px; }
+  .axis path, .axis line { stroke: #ddd; }
+
+  /* ── Subscribe button (header) ── */
+  #subscribe-btn {
+    padding: 7px 16px;
+    background: #e74c3c;
+    color: #fff;
+    border: none;
+    border-radius: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    letter-spacing: 0.2px;
+    transition: background 0.15s, transform 0.1s;
+    white-space: nowrap;
+  }
+  #subscribe-btn:hover { background: #c0392b; transform: translateY(-1px); }
+
+  /* ── Info panel ── */
+  #info-panel {
+    width: 92%;
+    max-width: 1160px;
+    margin-top: 20px;
+    background: #fff;
+    border-radius: 12px;
+    padding: 22px 24px 20px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.07);
+  }
+
+  #info-panel h3 {
+    font-size: 14px;
+    font-weight: 600;
+    color: #2c3e50;
+    margin-bottom: 14px;
+  }
+
+  #info-cards {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+  }
+
+  .info-card {
+    border-radius: 9px;
+    padding: 14px 14px 12px;
+    border-top: 4px solid transparent;
+  }
+
+  .info-card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 7px;
+  }
+
+  .info-badge {
+    font-size: 13px;
+    font-weight: 700;
+    color: #fff;
+    padding: 2px 9px;
+    border-radius: 5px;
+    letter-spacing: 0.3px;
+  }
+
+  .info-range {
+    font-size: 11px;
+    color: #888;
+  }
+
+  .info-card p {
+    font-size: 12.5px;
+    color: #555;
+    line-height: 1.55;
+  }
+
+  .info-card .impact {
+    display: inline-block;
+    margin-top: 7px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 4px;
+    color: #fff;
+  }
+
+  /* ── Subscribe modal ── */
+  #sub-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.45);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 300;
+  }
+  #sub-overlay.open { display: flex; }
+
+  #sub-modal {
+    background: #fff;
+    border-radius: 14px;
+    padding: 30px 32px 28px;
+    width: 420px;
+    max-width: 94vw;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.22);
+    position: relative;
+  }
+
+  #sub-modal h2 {
+    font-size: 17px;
+    font-weight: 700;
+    color: #2c3e50;
+    margin-bottom: 6px;
+  }
+
+  #sub-modal .sub-desc {
+    font-size: 13px;
+    color: #666;
+    line-height: 1.5;
+    margin-bottom: 20px;
+  }
+
+  #sub-modal label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: #444;
+    margin-bottom: 5px;
+  }
+
+  #sub-modal input[type=email], #sub-modal select {
+    width: 100%;
+    padding: 9px 12px;
+    border: 1.5px solid #ddd;
+    border-radius: 7px;
+    font-size: 13.5px;
+    color: #2c3e50;
+    outline: none;
+    margin-bottom: 14px;
+    transition: border-color 0.15s;
+  }
+  #sub-modal input[type=email]:focus, #sub-modal select:focus { border-color: #6c5ce7; }
+
+  #sub-modal .sub-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 4px;
+  }
+
+  #sub-confirm-btn {
+    flex: 1;
+    padding: 10px;
+    background: #e74c3c;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  #sub-confirm-btn:hover { background: #c0392b; }
+
+  #sub-cancel-btn {
+    padding: 10px 18px;
+    background: #f0f2f7;
+    color: #666;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  #sub-cancel-btn:hover { background: #e2e5ec; }
+
+  #sub-close {
+    position: absolute;
+    top: 14px; right: 16px;
+    font-size: 20px;
+    color: #aaa;
+    cursor: pointer;
+    background: none;
+    border: none;
+    line-height: 1;
+  }
+  #sub-close:hover { color: #555; }
+
+  #sub-success {
+    display: none;
+    text-align: center;
+    padding: 10px 0 6px;
+  }
+  #sub-success .check { font-size: 40px; margin-bottom: 10px; }
+  #sub-success h3 { font-size: 16px; color: #27ae60; margin-bottom: 6px; }
+  #sub-success p  { font-size: 13px; color: #666; line-height: 1.5; }
+
+  #sub-note {
+    margin-top: 14px;
+    font-size: 11px;
+    color: #bbb;
+    text-align: center;
+    line-height: 1.4;
+  }
+
+  #sub-list {
+    margin-top: 16px;
+    font-size: 12px;
+    color: #888;
+    max-height: 90px;
+    overflow-y: auto;
+  }
+  #sub-list div { padding: 3px 0; border-bottom: 1px solid #f0f0f0; }
+</style>
+</head>
+<body>
+
+<h1>Solar X-Ray Radiation Monitor</h1>
+<div id="time-display"></div>
+
+<div id="globe-wrap">
+  <svg id="globe-svg" width="300" height="300"></svg>
+</div>
+
+<div id="content">
+  <div id="chart-wrap">
+    <div id="chart-header">
+      <div id="chart-title">X-Ray Radiation Levels (XRSA)</div>
+      <div style="display:flex;align-items:center;gap:14px;">
+        <div id="tz-row">
+          <label for="tz-select">Time Zone</label>
+          <select id="tz-select" onchange="onTZChange(this.value)"></select>
+        </div>
+        <button id="subscribe-btn" onclick="openSubModal()">&#128276; Alert Me</button>
+      </div>
+    </div>
+    <svg id="chart-svg"></svg>
+  </div>
+
+  <div id="legend">
+    <h3>Radiation Levels</h3>
+    <!-- filled by JS -->
+  </div>
+</div>
+
+<!-- ── Info panel ── -->
+<div id="info-panel">
+  <h3>Understanding Solar X-Ray Levels</h3>
+  <div id="info-cards">
+
+    <div class="info-card" style="background:#f0faf4;border-top-color:#27ae60">
+      <div class="info-card-head">
+        <span class="info-badge" style="background:#27ae60">A &amp; B</span>
+        <span class="info-range">below 10&#8315;&#8310; W/m&#178;</span>
+      </div>
+      <p>Background radiation levels. These flares happen constantly and have <strong>no meaningful impact</strong> on Earth's technology or communications.</p>
+      <span class="impact" style="background:#27ae60">No impact</span>
+    </div>
+
+    <div class="info-card" style="background:#fef9ec;border-top-color:#e67e22">
+      <div class="info-card-head">
+        <span class="info-badge" style="background:#e67e22">C</span>
+        <span class="info-range">10&#8315;&#8310; – 10&#8315;&#8309; W/m&#178;</span>
+      </div>
+      <p>Small flares with <strong>negligible effects</strong> on Earth. Sensitive instruments may detect minor disturbances, but no disruptions to daily life.</p>
+      <span class="impact" style="background:#e67e22">Negligible</span>
+    </div>
+
+    <div class="info-card" style="background:#fdf2f2;border-top-color:#e74c3c">
+      <div class="info-card-head">
+        <span class="info-badge" style="background:#e74c3c">M</span>
+        <span class="info-range">10&#8315;&#8309; – 10&#8315;&#8308; W/m&#178;</span>
+      </div>
+      <p>Medium flares that can cause <strong>brief radio blackouts (R1–R2)</strong> in polar regions, minor GPS/navigation errors, and weak radiation storms.</p>
+      <span class="impact" style="background:#e74c3c">R1–R2 Blackout</span>
+    </div>
+
+    <div class="info-card" style="background:#f7f0fc;border-top-color:#8e44ad">
+      <div class="info-card-head">
+        <span class="info-badge" style="background:#8e44ad">X</span>
+        <span class="info-range">&#8805; 10&#8315;&#8308; W/m&#178;</span>
+      </div>
+      <p>Major flares causing <strong>high-level radio blackouts (R3–R5)</strong>, potential global HF communication failures, power grid disruptions, and strong radiation storms.</p>
+      <span class="impact" style="background:#8e44ad">R3–R5 Blackout</span>
+    </div>
+
+  </div>
+</div>
+
+<!-- ── Subscribe modal ── -->
+<div id="sub-overlay" onclick="handleOverlayClick(event)">
+  <div id="sub-modal">
+    <button id="sub-close" onclick="closeSubModal()" title="Close">&times;</button>
+
+    <div id="sub-form-view">
+      <h2>&#128276; X-Ray Blackout Alerts</h2>
+      <p class="sub-desc">Enter your email to be notified when solar X-ray flux reaches a potentially disruptive level.</p>
+
+      <label for="sub-email">Email address</label>
+      <input type="email" id="sub-email" placeholder="you@example.com">
+
+      <label for="sub-threshold">Alert me when levels reach</label>
+      <select id="sub-threshold">
+        <option value="C">C-Class or higher  (minor activity)</option>
+        <option value="M" selected>M-Class or higher  (radio blackout risk)</option>
+        <option value="X">X-Class only  (major blackout)</option>
+      </select>
+
+      <div id="sub-error" style="color:#e74c3c;font-size:12px;margin-bottom:8px;display:none"></div>
+
+      <div class="sub-actions">
+        <button id="sub-confirm-btn" onclick="submitSubscribe()">Subscribe</button>
+        <button id="sub-cancel-btn" onclick="closeSubModal()">Cancel</button>
+      </div>
+
+      <div id="sub-note">
+        &#9432;&nbsp; This is a demo. In production, alerts would be delivered via a configured email service.<br>
+        Subscriptions are stored locally in your browser.
+      </div>
+
+      <div id="sub-list"></div>
+    </div>
+
+    <div id="sub-success">
+      <div class="check">&#9989;</div>
+      <h3>You're subscribed!</h3>
+      <p id="sub-success-msg"></p>
+      <br>
+      <button class="btn" style="width:100%;margin-top:4px" onclick="closeSubModal()">Done</button>
+    </div>
+  </div>
+</div>
+
+<div id="tooltip"></div>
+
+<div id="load-overlay">
+  <p id="load-msg">Loading <strong>sample.db</strong>…</p>
+  <button class="btn" onclick="document.getElementById('file-input').click()"
+          style="display:none" id="pick-btn">Select sample.db</button>
+  <input type="file" id="file-input" accept=".db,.sqlite" onchange="onFilePick(event)">
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════
+//  NOAA FLUX CLASSES
+// ═══════════════════════════════════════════════════
+const CLASSES = [
+  { id:'A', min:-Infinity, max:-7, color:'#27ae60', label:'A  (< 10⁻⁷ W/m²)' },
+  { id:'B', min:-7,        max:-6, color:'#f1c40f', label:'B  (10⁻⁷ – 10⁻⁶)' },
+  { id:'C', min:-6,        max:-5, color:'#e67e22', label:'C  (10⁻⁶ – 10⁻⁵)' },
+  { id:'M', min:-5,        max:-4, color:'#e74c3c', label:'M  (10⁻⁵ – 10⁻⁴)' },
+  { id:'X', min:-4,        max:Infinity, color:'#8e44ad', label:'X  (≥ 10⁻⁴)' },
+];
+const CLASS_BASE = { A:1e-8, B:1e-7, C:1e-6, M:1e-5, X:1e-4 };
+
+function getClass(v) {
+  return CLASSES.find(c => v >= c.min && v < c.max) || CLASSES[4];
+}
+
+function formatLabel(v) {
+  const cls  = getClass(v);
+  const real = Math.pow(10, v);
+  const sub  = (real / CLASS_BASE[cls.id]).toFixed(1);
+  return { badge: `${cls.id}${sub}`, sci: real.toExponential(2) + ' W/m²', color: cls.color };
+}
+
+// ═══════════════════════════════════════════════════
+//  TIMEZONES
+// ═══════════════════════════════════════════════════
+const TIMEZONES = [
+  { tz: 'UTC',                 label: 'UTC' },
+  { tz: 'America/New_York',    label: 'ET  — New York' },
+  { tz: 'America/Chicago',     label: 'CT  — Chicago' },
+  { tz: 'America/Denver',      label: 'MT  — Denver' },
+  { tz: 'America/Los_Angeles', label: 'PT  — Los Angeles' },
+  { tz: 'America/Anchorage',   label: 'AKT — Anchorage' },
+  { tz: 'Pacific/Honolulu',    label: 'HST — Honolulu' },
+  { tz: 'Europe/London',       label: 'GMT — London' },
+  { tz: 'Europe/Berlin',       label: 'CET — Berlin' },
+  { tz: 'Asia/Tokyo',          label: 'JST — Tokyo' },
+  { tz: 'Asia/Shanghai',       label: 'CST — Shanghai' },
+  { tz: 'Australia/Sydney',    label: 'AEST — Sydney' },
+];
+
+let currentTZ = 'UTC';
+
+function buildTZSelector() {
+  const sel = document.getElementById('tz-select');
+  TIMEZONES.forEach(z => {
+    const opt = document.createElement('option');
+    opt.value = z.tz;
+    opt.textContent = z.label;
+    sel.appendChild(opt);
+  });
+}
+
+function onTZChange(tz) {
+  currentTZ = tz;
+  const savedX = scrubX;
+  renderChart();
+  moveScrubber(savedX);
+}
+
+// Pad helper
+const pad = n => n.toString().padStart(2,'0');
+
+function fmtTime(date) {
+  if (currentTZ === 'UTC') return `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: currentTZ, hour: '2-digit', minute: '2-digit', hour12: false
+  }).format(date).replace(/^24:/,'00:');
+}
+
+function fmtFull(date) {
+  if (currentTZ === 'UTC') {
+    return `${date.getUTCFullYear()}-${pad(date.getUTCMonth()+1)}-${pad(date.getUTCDate())} `
+         + `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`;
+  }
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: currentTZ,
+    year:'numeric', month:'2-digit', day:'2-digit',
+    hour:'2-digit', minute:'2-digit', hour12: false,
+    timeZoneName: 'short'
+  }).format(date);
+}
+
+function tzAbbr() {
+  if (currentTZ === 'UTC') return 'UTC';
+  const z = TIMEZONES.find(z => z.tz === currentTZ);
+  return z ? z.label.split('—')[0].trim() : currentTZ;
+}
+
+// ═══════════════════════════════════════════════════
+//  FORECAST GENERATION  (called once, stored globally)
+// ═══════════════════════════════════════════════════
+let predData = [];
+
+function generatePrediction(history) {
+  const last   = history[history.length - 1];
+  const window = history.slice(-24);   // last 2 hours for trend
+  const trend  = (window[window.length-1].v - window[0].v) / window.length;
+  const mean   = window.reduce((s,d) => s + d.v, 0) / window.length;
+
+  // Seed a simple LCG so prediction is deterministic per dataset
+  let seed = Math.round(last.v * 1e6) & 0xffffffff;
+  const rand = () => { seed = (seed * 1664525 + 1013904223) & 0xffffffff; return (seed >>> 0) / 0xffffffff - 0.5; };
+
+  const pts = [];
+  let v = last.v;
+  for (let i = 1; i <= 6; i++) {
+    v += trend * Math.pow(0.65, i) + (mean - v) * 0.1 + rand() * 0.04;
+    pts.push({ t: new Date(last.t.getTime() + i * 5 * 60_000), v, predicted: true });
+  }
+  return pts;
+}
+
+// ═══════════════════════════════════════════════════
+//  LEGEND
+// ═══════════════════════════════════════════════════
+function buildLegend() {
+  const el = document.getElementById('legend');
+  CLASSES.forEach(c => {
+    const div = document.createElement('div');
+    div.className = 'leg-item';
+    div.innerHTML = `<div class="leg-swatch" style="background:${c.color}"></div><span>${c.label}</span>`;
+    el.appendChild(div);
+  });
+  el.insertAdjacentHTML('beforeend', `
+    <hr class="leg-divider">
+    <div class="leg-forecast">
+      <div class="leg-dash"></div>
+      <span>30-min forecast</span>
+    </div>
+  `);
+}
+
+// ═══════════════════════════════════════════════════
+//  GLOBE
+// ═══════════════════════════════════════════════════
+const G_W = 300, G_H = 300, G_R = 132;
+let proj, pathGen, countrySel, graticSel;
+
+function initGlobe() {
+  const svg = d3.select('#globe-svg');
+  const defs = svg.append('defs');
+  const rg = defs.append('radialGradient').attr('id','ocean-grad')
+    .attr('cx','40%').attr('cy','35%');
+  rg.append('stop').attr('offset','0%').attr('stop-color','#6ab4f5');
+  rg.append('stop').attr('offset','100%').attr('stop-color','#1a6fba');
+
+  proj    = d3.geoOrthographic().scale(G_R).translate([G_W/2,G_H/2]).clipAngle(90);
+  pathGen = d3.geoPath().projection(proj);
+
+  svg.append('circle').attr('id','ocean')
+    .attr('cx',G_W/2).attr('cy',G_H/2).attr('r',G_R)
+    .attr('fill','url(#ocean-grad)');
+  svg.append('circle')
+    .attr('cx',G_W/2).attr('cy',G_H/2).attr('r',G_R)
+    .attr('fill','none').attr('stroke','rgba(255,255,255,0.25)').attr('stroke-width',1);
+
+  const grat = d3.geoGraticule()();
+  graticSel = svg.append('path').datum(grat).attr('id','graticule')
+    .attr('d',pathGen).attr('fill','none')
+    .attr('stroke','rgba(255,255,255,0.18)').attr('stroke-width',0.4);
+
+  fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json')
+    .then(r => r.json())
+    .then(world => {
+      const features = topojson.feature(world, world.objects.countries).features;
+      countrySel = svg.append('g').attr('id','countries')
+        .selectAll('path').data(features).join('path')
+        .attr('d',pathGen).attr('fill','#27ae60')
+        .attr('stroke','rgba(255,255,255,0.55)').attr('stroke-width',0.5);
+      if (window._lastGlobeUpdate) applyGlobe(...window._lastGlobeUpdate);
+    });
+}
+
+function subsolarPoint(date) {
+  const h   = date.getUTCHours() + date.getUTCMinutes()/60 + date.getUTCSeconds()/3600;
+  const lon = (12 - h) * 15;
+  const doy = Math.floor((date - new Date(Date.UTC(date.getUTCFullYear(),0,0))) / 86400000);
+  const lat = 23.45 * Math.sin((2*Math.PI/365) * (doy - 81));
+  return [lon, lat];
+}
+
+function applyGlobe(date, log10) {
+  const [lon, lat] = subsolarPoint(date);
+  proj.rotate([-lon, -lat]);
+  const cls = getClass(log10);
+  if (countrySel) countrySel.attr('d',pathGen).attr('fill',cls.color);
+  if (graticSel)  graticSel.attr('d',pathGen);
+}
+
+function updateGlobe(date, log10) {
+  window._lastGlobeUpdate = [date, log10];
+  applyGlobe(date, log10);
+}
+
+// ═══════════════════════════════════════════════════
+//  CHART
+// ═══════════════════════════════════════════════════
+const M = { top:14, right:24, bottom:48, left:58 };
+let cW, cH, xSc, ySc, scrubX = 0;
+let allData = [];
+
+function renderChart() {
+  const combined = [...allData, ...predData];
+  const container = document.getElementById('chart-wrap');
+  const totalW = container.clientWidth - 24;
+  cW = totalW - M.left - M.right;
+  cH = 270;
+
+  const svgEl = document.getElementById('chart-svg');
+  d3.select(svgEl).selectAll('*').remove();
+
+  const svg = d3.select(svgEl)
+    .attr('width',  totalW)
+    .attr('height', cH + M.top + M.bottom);
+
+  const g = svg.append('g').attr('transform',`translate(${M.left},${M.top})`);
+
+  // White bg
+  g.append('rect').attr('width',cW).attr('height',cH).attr('fill','#fff').attr('rx',4);
+
+  xSc = d3.scaleTime().domain(d3.extent(combined,d=>d.t)).range([0,cW]);
+  const yAll = combined.map(d=>d.v);
+  const yMin = Math.min(...yAll) - 0.3;
+  const yMax = Math.max(...yAll) + 0.3;
+  ySc = d3.scaleLinear().domain([yMin,yMax]).range([cH,0]);
+
+  // ── Flux class background bands ──
+  CLASSES.forEach(cls => {
+    const b0 = Math.max(yMin, cls.min === -Infinity ? yMin : cls.min);
+    const b1 = Math.min(yMax, cls.max ===  Infinity ? yMax : cls.max);
+    if (b1 <= b0) return;
+    g.append('rect')
+      .attr('x',0).attr('width',cW)
+      .attr('y',ySc(b1)).attr('height',ySc(b0)-ySc(b1))
+      .attr('fill',cls.color).attr('opacity',0.06);
+  });
+
+  // ── Forecast zone shading ──
+  if (predData.length) {
+    const forecastX = xSc(predData[0].t);
+    g.append('rect')
+      .attr('x',forecastX).attr('width',cW - forecastX)
+      .attr('y',0).attr('height',cH)
+      .attr('fill','rgba(150,150,180,0.07)');
+  }
+
+  // ── Grid lines ──
+  g.append('g').attr('class','grid')
+    .call(d3.axisLeft(ySc).ticks(6).tickSize(-cW).tickFormat(''))
+    .call(a => a.select('.domain').remove())
+    .call(a => a.selectAll('.tick line').attr('stroke','#e0e0e0').attr('stroke-dasharray','4,3'));
+
+  g.append('g').attr('class','grid').attr('transform',`translate(0,${cH})`)
+    .call(d3.axisBottom(xSc).ticks(8).tickSize(-cH).tickFormat(''))
+    .call(a => a.select('.domain').remove())
+    .call(a => a.selectAll('.tick line').attr('stroke','#e0e0e0').attr('stroke-dasharray','4,3'));
+
+  // ── Confidence band (forecast) ──
+  if (predData.length) {
+    // Bridge last historical point into band start
+    const bridgePt = allData[allData.length - 1];
+    const bandData = [
+      { t: bridgePt.t, lo: bridgePt.v, hi: bridgePt.v },
+      ...predData.map((d, i) => ({
+        t:  d.t,
+        lo: d.v - 0.07 * (i + 1),
+        hi: d.v + 0.07 * (i + 1)
+      }))
+    ];
+    g.append('path')
+      .datum(bandData)
+      .attr('fill','rgba(140,130,180,0.18)')
+      .attr('stroke','none')
+      .attr('d', d3.area()
+        .x(d => xSc(d.t))
+        .y0(d => ySc(d.lo))
+        .y1(d => ySc(d.hi))
+        .curve(d3.curveCatmullRom));
+  }
+
+  // ── Historical area fill ──
+  g.append('path')
+    .datum(allData)
+    .attr('fill','rgba(108,92,231,0.07)')
+    .attr('d', d3.area()
+      .x(d=>xSc(d.t)).y0(cH).y1(d=>ySc(d.v))
+      .curve(d3.curveCatmullRom));
+
+  // ── Colored line segments — historical ──
+  // Draw segment-by-segment so each is colored by its NOAA class
+  for (let i = 0; i < allData.length - 1; i++) {
+    const midV = (allData[i].v + allData[i+1].v) / 2;
+    const col  = getClass(midV).color;
+    g.append('line')
+      .attr('x1', xSc(allData[i].t))  .attr('y1', ySc(allData[i].v))
+      .attr('x2', xSc(allData[i+1].t)).attr('y2', ySc(allData[i+1].v))
+      .attr('stroke', col).attr('stroke-width', 2.2)
+      .attr('stroke-linecap','round');
+  }
+
+  // ── Colored dashed line — forecast ──
+  if (predData.length) {
+    const forecastLine = [allData[allData.length - 1], ...predData];
+    for (let i = 0; i < forecastLine.length - 1; i++) {
+      const midV = (forecastLine[i].v + forecastLine[i+1].v) / 2;
+      const col  = getClass(midV).color;
+      g.append('line')
+        .attr('x1', xSc(forecastLine[i].t))  .attr('y1', ySc(forecastLine[i].v))
+        .attr('x2', xSc(forecastLine[i+1].t)).attr('y2', ySc(forecastLine[i+1].v))
+        .attr('stroke', col).attr('stroke-width', 2)
+        .attr('stroke-dasharray','5,4')
+        .attr('stroke-linecap','round')
+        .attr('opacity', 0.85);
+    }
+  }
+
+  // ── Historical dots (every 30 min) ──
+  g.selectAll('.dot').data(allData.filter((_,i)=>i%6===0))
+    .join('circle').attr('class','dot')
+    .attr('cx',d=>xSc(d.t)).attr('cy',d=>ySc(d.v))
+    .attr('r',3.5)
+    .attr('fill',d=>getClass(d.v).color)
+    .attr('stroke','#fff').attr('stroke-width',1);
+
+  // ── Forecast dots (open rings) ──
+  if (predData.length) {
+    g.selectAll('.pred-dot').data(predData)
+      .join('circle').attr('class','pred-dot')
+      .attr('cx',d=>xSc(d.t)).attr('cy',d=>ySc(d.v))
+      .attr('r',4)
+      .attr('fill','#fff')
+      .attr('stroke',d=>getClass(d.v).color)
+      .attr('stroke-width',2)
+      .attr('opacity',0.9);
+  }
+
+  // ── Forecast boundary line ──
+  if (predData.length) {
+    const bx = xSc(predData[0].t);
+    g.append('line')
+      .attr('x1',bx).attr('x2',bx).attr('y1',0).attr('y2',cH)
+      .attr('stroke','rgba(100,100,140,0.35)')
+      .attr('stroke-width',1.5)
+      .attr('stroke-dasharray','5,4');
+
+    g.append('text')
+      .attr('x', bx + 5).attr('y', 12)
+      .attr('font-size','10px').attr('fill','rgba(100,100,140,0.7)')
+      .attr('font-style','italic')
+      .text('30-min forecast \u2192');
+  }
+
+  // ── X axis ──
+  g.append('g').attr('class','axis').attr('transform',`translate(0,${cH})`)
+    .call(d3.axisBottom(xSc).ticks(8).tickFormat(d => fmtTime(d)))
+    .call(a => a.select('.domain').attr('stroke','#ccc'));
+
+  g.append('text')
+    .attr('x',cW/2).attr('y',cH+42)
+    .attr('text-anchor','middle')
+    .attr('font-size','11px').attr('fill','#888')
+    .attr('id','x-axis-label')
+    .text(tzAbbr() + ' Time');
+
+  // ── Y axis ──
+  g.append('g').attr('class','axis')
+    .call(d3.axisLeft(ySc).ticks(6))
+    .call(a => a.select('.domain').attr('stroke','#ccc'));
+
+  g.append('text')
+    .attr('transform','rotate(-90)')
+    .attr('y',-48).attr('x',-(cH/2))
+    .attr('text-anchor','middle')
+    .attr('font-size','11px').attr('fill','#888')
+    .text('log\u2081\u2080 Flux (W/m\u00B2)');
+
+  // ── Scrubber ──
+  const sc = g.append('g').attr('id','scrubber');
+  sc.append('line').attr('id','sc-line')
+    .attr('y1',0).attr('y2',cH)
+    .attr('stroke','#e74c3c').attr('stroke-width',2)
+    .attr('pointer-events','none');
+  sc.append('circle').attr('id','sc-dot')
+    .attr('r',7).attr('fill','#e74c3c')
+    .attr('stroke','#fff').attr('stroke-width',2)
+    .attr('cursor','ew-resize');
+
+  const drag = d3.drag().on('drag', evt => moveScrubber(Math.max(0,Math.min(cW,evt.x))));
+  g.append('rect')
+    .attr('width',cW).attr('height',cH)
+    .attr('fill','transparent').attr('cursor','crosshair')
+    .call(drag)
+    .on('click', evt => moveScrubber(Math.max(0,Math.min(cW,d3.pointer(evt)[0]))));
+}
+
+// ═══════════════════════════════════════════════════
+//  SCRUBBER
+// ═══════════════════════════════════════════════════
+const bisector = d3.bisector(d=>d.t).left;
+
+function nearestPoint(x) {
+  const combined = [...allData, ...predData];
+  const t = xSc.invert(x);
+  const i = bisector(combined, t);
+  const a = combined[Math.max(0, i-1)];
+  const b = combined[Math.min(combined.length-1, i)];
+  if (!a) return b;
+  if (!b) return a;
+  return Math.abs(t - a.t) < Math.abs(t - b.t) ? a : b;
+}
+
+function moveScrubber(x) {
+  if (!allData.length) return;
+  scrubX = x;
+
+  d3.select('#sc-line').attr('x1',x).attr('x2',x);
+  const pt = nearestPoint(x);
+  d3.select('#sc-dot').attr('cx',x).attr('cy', ySc ? ySc(pt.v) : 0);
+
+  const lbl = formatLabel(pt.v);
+  const isForecast = !!pt.predicted;
+
+  const tip = document.getElementById('tooltip');
+  tip.innerHTML = `
+    <span class="cls" style="color:${lbl.color}">${lbl.badge}</span>
+    ${isForecast ? '<span class="forecast-badge">FORECAST</span>' : ''}
+    <br><span style="opacity:0.75;font-size:12px">${lbl.sci}</span>
+    <br><span style="opacity:0.55;font-size:11px">${fmtFull(pt.t)}</span>`;
+  tip.style.display = 'block';
+  positionTooltip(x, tip);
+
+  document.getElementById('time-display').textContent =
+    (isForecast ? '\u25B6 Forecast  ' : '') + fmtFull(pt.t);
+
+  updateGlobe(pt.t, pt.v);
+}
+
+function positionTooltip(x, tip) {
+  const svgEl = document.getElementById('chart-svg');
+  const r     = svgEl.getBoundingClientRect();
+  const absX  = r.left + M.left + x;
+  const absY  = r.top  + M.top;
+  const tipW  = tip.offsetWidth || 180;
+  const left  = absX + 14 + tipW > window.innerWidth ? absX - tipW - 14 : absX + 14;
+  tip.style.left = left + 'px';
+  tip.style.top  = (absY + 10) + 'px';
+}
+
+// ═══════════════════════════════════════════════════
+//  SQL.JS
+// ═══════════════════════════════════════════════════
+async function processDB(buf) {
+  const SQL = await initSqlJs({
+    locateFile: f => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.2/${f}`
+  });
+  const db = new SQL.Database(new Uint8Array(buf));
+
+  // 1. Get the latest timestamp in the database to determine our "Current Time"
+  const latestRes = db.exec('SELECT MAX(timestamp) FROM xray_flux');
+  
+  if (!latestRes.length || !latestRes[0].values[0][0]) {
+    alert('No data found in xray_flux table.');
+    return;
+  }
+
+  const latestTimeStr = latestRes[0].values[0][0];
+  
+  // 2. Query for data within 24 hours of that latest timestamp
+  // Using datetime() functions to handle the 24-hour offset dynamically
+  const query = `
+    SELECT timestamp, xrsa_flux 
+    FROM xray_flux 
+    WHERE timestamp >= datetime('${latestTimeStr}', '-24 hours')
+    ORDER BY timestamp ASC
+  `;
+
+  const res = db.exec(query);
+
+  if (!res.length || !res[0].values.length) {
+    // Fallback: If for some reason the 24h window is empty, pull everything (original behavior)
+    const fallbackRes = db.exec('SELECT timestamp, xrsa_flux FROM xray_flux ORDER BY timestamp ASC');
+    allData = fallbackRes[0].values.map(([ts, v]) => ({ t: new Date(ts), v }));
+  } else {
+    allData = res[0].values.map(([ts, v]) => ({ t: new Date(ts), v }));
+  }
+
+  predData = generatePrediction(allData);
+
+  document.getElementById('load-overlay').style.display = 'none';
+  renderChart();
+  
+  // Start scrubber at the end of the loaded data
+  setTimeout(() => {
+    moveScrubber(cW);
+  }, 50);
+}
+
+function onFilePick(evt) {
+  const file = evt.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => processDB(e.target.result);
+  reader.readAsArrayBuffer(file);
+}
+
+async function autoLoad() {
+  try {
+    const resp = await fetch('sample.db');
+    if (!resp.ok) throw new Error();
+    await processDB(await resp.arrayBuffer());
+  } catch {
+    document.getElementById('load-msg').textContent =
+      'Could not auto-load sample.db (requires HTTP server). Please select the file:';
+    document.getElementById('pick-btn').style.display = 'block';
+  }
+}
+
+// ═══════════════════════════════════════════════════
+//  SUBSCRIBE MODAL
+// ═══════════════════════════════════════════════════
+function openSubModal() {
+  document.getElementById('sub-overlay').classList.add('open');
+  document.getElementById('sub-form-view').style.display = 'block';
+  document.getElementById('sub-success').style.display   = 'none';
+  document.getElementById('sub-error').style.display     = 'none';
+  document.getElementById('sub-email').value = '';
+  renderSubList();
+}
+
+function closeSubModal() {
+  document.getElementById('sub-overlay').classList.remove('open');
+}
+
+function handleOverlayClick(e) {
+  if (e.target === document.getElementById('sub-overlay')) closeSubModal();
+}
+
+function submitSubscribe() {
+  const emailEl = document.getElementById('sub-email');
+  const thresh  = document.getElementById('sub-threshold').value;
+  const email   = emailEl.value.trim();
+  const errEl   = document.getElementById('sub-error');
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    errEl.textContent = 'Please enter a valid email address.';
+    errEl.style.display = 'block';
+    emailEl.focus();
+    return;
+  }
+  errEl.style.display = 'none';
+
+  // Persist to localStorage
+  const stored = JSON.parse(localStorage.getItem('xray_subscribers') || '[]');
+  const exists = stored.find(s => s.email === email);
+  if (exists) {
+    exists.threshold = thresh;
+    exists.updated   = new Date().toISOString();
+  } else {
+    stored.push({ email, threshold: thresh, created: new Date().toISOString() });
+  }
+  localStorage.setItem('xray_subscribers', JSON.stringify(stored));
+
+  const threshLabels = { C: 'C-Class or higher', M: 'M-Class or higher', X: 'X-Class only' };
+  document.getElementById('sub-success-msg').textContent =
+    `${email} will be alerted for ${threshLabels[thresh]} solar X-ray events.`;
+
+  document.getElementById('sub-form-view').style.display = 'none';
+  document.getElementById('sub-success').style.display   = 'block';
+}
+
+function renderSubList() {
+  const stored = JSON.parse(localStorage.getItem('xray_subscribers') || '[]');
+  const el = document.getElementById('sub-list');
+  if (!stored.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div style="font-weight:600;margin-bottom:4px;color:#aaa">
+    Already subscribed (${stored.length}):</div>`
+    + stored.map(s =>
+        `<div>${s.email} &mdash; <em>${s.threshold}-Class+</em></div>`
+      ).join('');
+}
+
+// ═══════════════════════════════════════════════════
+//  BOOT
+// ═══════════════════════════════════════════════════
+buildTZSelector();
+buildLegend();
+initGlobe();
+autoLoad();
+</script>
+</body>
+</html>
